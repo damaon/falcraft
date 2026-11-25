@@ -149,6 +149,26 @@ cargo run --release -- story story/pizza/script.json --still 12 --height 960
 - The hook shows the finished scene (`hook_scene`) under the question, then the story starts; the
   end returns to the same scene, so the short loops.
 
+### Narrated tales ("my village has a weird rule")
+
+Same engine, `style: "tale"`: a narrator tells a first-person story, the camera cuts every ~2 s
+between the people it is about, and the spoken words appear as big captions in the upper middle.
+
+```sh
+uv run --no-project tools/tale.py breakfast --draft-voice   # macOS `say` voice, free, for timing shots
+uv run --no-project tools/tale.py breakfast                 # real narrator (OPENROUTER_API_KEY)
+cargo run --release -- story story/breakfast/script.json    # -> out/story/breakfast.mp4
+```
+
+- `s.say(t, text)` (in `tools/story.py`, via `tools/voice.py`) records the line (ElevenLabs
+  eleven-v4 "will" through OpenRouter, cached as WAV in `story/<slug>/voice/`), returns when it
+  ends and adds captions of up to 4 words timed by letter count. Every beat in `tale.py` lasts
+  as long as its line, so changing a line or the voice re-times the whole short.
+- Characters take `colors={...}` (skin, hair, shirt, pants, shoes, iris, mouth, long_hair, beard),
+  `scale=` (kids ~0.7) and `actor.mood(t0, t1, "happy" | "shock" | "sad" | "cry" | "sleep")`;
+  actions `shock`, `sad`, `point`; `actor.teleport(t, x, z)` moves someone between shots.
+- `cam.shot(..., height1=)` cranes the camera up or down during the shot.
+
 ## Publishing
 
 `publish/upload.py` uploads a finished short to the channel through the YouTube Data API

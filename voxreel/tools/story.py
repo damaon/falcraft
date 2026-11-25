@@ -83,13 +83,19 @@ def route(a, b, rects):
 
 
 class Actor:
-    def __init__(self, story, idx, skin, x, z, outfit=None, hat=None, speed=10.0):
+    def __init__(self, story, idx, skin, x, z, outfit=None, hat=None, speed=10.0, colors=None, scale=1.0, name=None):
         self.story, self.idx, self.speed = story, idx, speed
-        self.d = {"skin": skin, "keys": [[0.0, x, 0.0, z]], "look": [], "acts": [], "items": []}
+        self.name = name or skin
+        self.scale = scale
+        self.d = {"skin": skin, "keys": [[0.0, x, 0.0, z]], "look": [], "acts": [], "items": [], "faces": []}
         if outfit:
             self.d["outfit"] = outfit
         if hat:
             self.d["hat"] = hat
+        if colors:
+            self.d["colors"] = colors
+        if scale != 1.0:
+            self.d["scale"] = scale
         self.clock = 0.0
 
     @property
@@ -120,6 +126,24 @@ class Actor:
                 px, pz = self.pos
                 self.clock += math.hypot(x - px, z - pz) / sp
                 self._key(self.clock, x, z)
+        return self
+
+    def mood(self, t0, t1, face):
+        """Facial expression over [t0, t1): happy | shock | sad | cry | sleep."""
+        self.d["faces"].append([round(t0, 3), round(t1, 3), face])
+        return self
+
+    def teleport(self, t, x, z):
+        """Jump to a spot at time t (between shots, off camera); anything planned after t is dropped."""
+        if self.clock > t:
+            px, pz = self.position_at(t)
+            self.d["keys"] = [k for k in self.d["keys"] if k[0] <= t] + [[round(t, 3), px, 0.0, pz]]
+            self.d["acts"] = [[a, min(b, round(t, 3)), n] for a, b, n in self.d["acts"] if a < t]
+            self.d["items"] = [[a, min(b, round(t, 3)), n] for a, b, n in self.d["items"] if a < t]
+            self.clock = t
+        self.until(t)
+        self.d["keys"].append([round(t + 0.001, 3), x, 0.0, z])
+        self.clock = t + 0.001
         return self
 
     def face(self, x, z):
@@ -232,8 +256,11 @@ class Camera:
                     return True
         return False
 
-    def shot(self, t0, t1, target, dist, elev_deg, yaw0_deg, yaw1_deg=None, height=11.0, dist1=None, smooth=0.25, subjects=()):
+    def shot(self, t0, t1, target, dist, elev_deg, yaw0_deg, yaw1_deg=None, height=11.0, dist1=None, smooth=0.25, subjects=(), height1=None):
+        """`height` -> `height1`: the point looked at rises or sinks during the shot (a crane move)."""
         yaw1_deg = yaw0_deg if yaw1_deg is None else yaw1_deg
+        height1 = height if height1 is None else height1
+        h0 = height
         dist1 = dist if dist1 is None else dist1
         n = max(2, int((t1 - t0) / 0.1) + 1)
         sx = sz = None
@@ -249,19 +276,19 @@ class Camera:
                 sz += (z - sz) * smooth
             f = i / (n - 1)
             f = f * f * (3 - 2 * f)
-            samples.append((t, sx, sz, yaw0_deg + (yaw1_deg - yaw0_deg) * f, dist + (dist1 - dist) * f))
+            samples.append((t, sx, sz, yaw0_deg + (yaw1_deg - yaw0_deg) * f, dist + (dist1 - dist) * f, h0 + (height1 - h0) * f))
         e = math.radians(elev_deg)
 
-        def eye_of(sx, sz, yaw_deg, d):
+        def eye_of(sx, sz, yaw_deg, d, height):
             y = math.radians(yaw_deg)
             return [sx + math.sin(y) * math.cos(e) * d, height + math.sin(e) * d, sz + math.cos(y) * math.cos(e) * d]
 
         # smallest sideways swing that clears the view, per sample
         swing = []
-        for (t, sx, sz, yaw, d) in samples:
+        for (t, sx, sz, yaw, d, height) in samples:
             best = 0.0
             for off in (0, 12, -12, 24, -24, 36, -36, 50, -50):
-                if not self._blocked(eye_of(sx, sz, yaw + off, d), [sx, height, sz], t, subjects):
+                if not self._blocked(eye_of(sx, sz, yaw + off, d, height), [sx, height, sz], t, subjects):
                     best = off
                     break
             swing.append(best)
@@ -270,20 +297,24 @@ class Camera:
         smooth_swing = swing
         for w in (5, 3, 1, 0):
             smooth_swing = [sum(swing[max(0, i - w): i + w + 1]) / len(swing[max(0, i - w): i + w + 1]) for i in range(len(swing))]
-            bad = [i for i, (t, sx, sz, yaw, d) in enumerate(samples)
-                   if self._blocked(eye_of(sx, sz, yaw + smooth_swing[i], d), [sx, height, sz], t, subjects)]
+            bad = [i for i, (t, sx, sz, yaw, d, height) in enumerate(samples)
+                   if self._blocked(eye_of(sx, sz, yaw + smooth_swing[i], d, height), [sx, height, sz], t, subjects)]
             if not bad:
                 break
             for i in bad:
                 swing[i] = swing[i] if swing[i] else 0.0
-        for i, (t, sx, sz, yaw, d) in enumerate(samples):
-            eye = eye_of(sx, sz, yaw + smooth_swing[i], d)
+        for i, (t, sx, sz, yaw, d, height) in enumerate(samples):
+            eye = eye_of(sx, sz, yaw + smooth_swing[i], d, height)
             self.keys.append([round(t, 3), *[round(v, 2) for v in eye], round(sx, 2), height, round(sz, 2), 1 if i == 0 else 0])
 
 
 class Story:
-    def __init__(self, slug, title, hook, theme="day", ambience=("birds", "wind")):
+    def __init__(self, slug, title, hook, theme="day", ambience=("birds", "wind"), style="made"):
         self.slug, self.title, self.hook, self.theme, self.ambience = slug, title, hook, theme, list(ambience)
+        self.style = style
+        self.cta = None
+        self.voice = []
+        self.draft_voice = "--draft-voice" in sys.argv
         self.actors, self.props, self.captions, self.sfx = [], [], [], []
         # (x0, z0, x1, z1, height) in voxels: characters walk around these, the camera avoids them
         self.obstacles = []
@@ -313,11 +344,11 @@ class Story:
                 ax, az = a.position_at(t)
                 for b in self.actors[i + 1:]:
                     bx, bz = b.position_at(t)
-                    if math.hypot(ax - bx, az - bz) < 2 * BODY - 1:
-                        problems.append(f"{t:5.2f}s: {a.d['skin']} and {b.d['skin']} overlap at ({ax:.0f}, {az:.0f})")
+                    if math.hypot(ax - bx, az - bz) < (a.scale + b.scale) * BODY - 1:
+                        problems.append(f"{t:5.2f}s: {a.name} and {b.name} overlap at ({ax:.0f}, {az:.0f})")
                 for (x0, z0, x1, z1, _) in self.obstacles:
                     if x0 + 0.5 < ax < x1 - 0.5 and z0 + 0.5 < az < z1 - 0.5:
-                        problems.append(f"{t:5.2f}s: {a.d['skin']} inside obstacle ({x0:.0f},{z0:.0f})-({x1:.0f},{z1:.0f})")
+                        problems.append(f"{t:5.2f}s: {a.name} inside obstacle ({x0:.0f},{z0:.0f})-({x1:.0f},{z1:.0f})")
             t += 0.05
         # one line per problem kind and second
         seen = set()
@@ -327,6 +358,16 @@ class Story:
                 seen.add(key)
                 print("  !", p)
         return not problems
+
+    def say(self, t, text):
+        """Narrator line at time t: speech (timed to the real recording) and spoken-word captions.
+        Returns when it ends."""
+        import voice
+        wav, secs = voice.line(text, ROOT / self.slug / "voice", draft=self.draft_voice)
+        self.voice.append([round(t, 3), f"voice/{wav.name}"])
+        for (a, b, words) in voice.chunks(text, t, secs):
+            self.captions.append([round(a, 3), round(b, 3), "", words.upper()])
+        return t + secs
 
     def step(self, t0, t1, label, text):
         self.captions.append([round(t0, 3), round(t1, 3), label.upper(), text.upper()])
@@ -361,6 +402,9 @@ class Story:
             "camera": self.cam.keys,
             "captions": self.captions,
             "sfx": sorted(self.sfx),
+            "style": self.style,
+            "voice": self.voice,
+            **({"cta": round(self.cta, 3)} if self.cta is not None else {}),
         }
         (out / "script.json").write_text(json.dumps(script, separators=(",", ":")))
         print(f"wrote {out / 'script.json'} ({self.duration:.1f}s)")

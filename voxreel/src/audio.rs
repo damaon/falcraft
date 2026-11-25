@@ -352,6 +352,21 @@ pub fn speech(model: &str, voice: &str, text: &str) -> Result<Vec<f32>> {
     Ok(out.stdout.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
 }
 
+/// Any audio file decoded to mono f32 at RATE (ffmpeg).
+pub fn decode(path: &std::path::Path) -> Result<Vec<f32>> {
+    use anyhow::{bail, Context};
+    let out = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(path)
+        .args(["-f", "f32le", "-ac", "1", "-ar", &RATE.to_string(), "-"])
+        .output()
+        .context("ffmpeg")?;
+    if !out.status.success() {
+        bail!("ffmpeg could not decode {}", path.display());
+    }
+    Ok(out.stdout.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+}
+
 /// Tiny xorshift for reproducible noise.
 struct Rng(u32);
 impl Rng {

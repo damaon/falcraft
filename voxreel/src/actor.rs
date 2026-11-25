@@ -67,6 +67,8 @@ pub struct Actor {
 
 #[derive(Clone, Copy)]
 pub struct Look {
+    /// Size relative to an adult (kids ~0.75).
+    pub scale: f32,
     skin: [u8; 3],
     hair: [u8; 3],
     iris: [u8; 3],
@@ -88,6 +90,7 @@ fn rgb(hex: u32) -> [u8; 3] {
 pub fn look_of(skin: &str, outfit: Option<&str>) -> Look {
     let mut l = match skin {
         "alex" => Look {
+            scale: 1.0,
             skin: rgb(0xf1c49b),
             hair: rgb(0xd4682a),
             iris: rgb(0x2f8a3a),
@@ -102,6 +105,7 @@ pub fn look_of(skin: &str, outfit: Option<&str>) -> Look {
             straps: None,
         },
         _ => Look {
+            scale: 1.0,
             skin: rgb(0xc69072),
             hair: rgb(0x3b2416),
             iris: rgb(0x4a3c9e),
@@ -138,8 +142,74 @@ pub fn look_of(skin: &str, outfit: Option<&str>) -> Look {
     l
 }
 
+/// Per-character colour overrides on top of a base skin (any field left out keeps the skin's).
+#[derive(Deserialize, Clone, Default)]
+pub struct Colors {
+    pub skin: Option<String>,
+    pub hair: Option<String>,
+    pub iris: Option<String>,
+    pub mouth: Option<String>,
+    pub shirt: Option<String>,
+    pub pants: Option<String>,
+    pub shoes: Option<String>,
+    pub long_hair: Option<bool>,
+    pub beard: Option<bool>,
+    pub long_sleeves: Option<bool>,
+}
+
+fn hex(s: &str) -> Option<[u8; 3]> {
+    u32::from_str_radix(s.trim_start_matches('#'), 16).ok().map(rgb)
+}
+
+impl Look {
+    pub fn with(mut self, c: &Colors, scale: f32) -> Self {
+        let set = |dst: &mut [u8; 3], v: &Option<String>| {
+            if let Some(c) = v.as_deref().and_then(hex) {
+                *dst = c;
+            }
+        };
+        set(&mut self.skin, &c.skin);
+        set(&mut self.hair, &c.hair);
+        set(&mut self.iris, &c.iris);
+        set(&mut self.mouth, &c.mouth);
+        set(&mut self.shirt, &c.shirt);
+        set(&mut self.pants, &c.pants);
+        set(&mut self.shoes, &c.shoes);
+        self.long_hair = c.long_hair.unwrap_or(self.long_hair);
+        self.beard = c.beard.unwrap_or(self.beard);
+        self.long_sleeves = c.long_sleeves.unwrap_or(self.long_sleeves);
+        self.scale = scale;
+        self
+    }
+}
+
+/// Facial expression painted on the 8x8 face.
+#[derive(Default, Clone, Copy, PartialEq)]
+pub enum Face {
+    #[default]
+    Normal,
+    Happy,
+    Shock,
+    Sad,
+    Cry,
+    Sleep,
+}
+
+impl Face {
+    pub fn by_name(name: &str) -> Self {
+        match name {
+            "happy" => Face::Happy,
+            "shock" => Face::Shock,
+            "sad" => Face::Sad,
+            "cry" => Face::Cry,
+            "sleep" => Face::Sleep,
+            _ => Face::Normal,
+        }
+    }
+}
+
 /// Pose of one frame (angles in radians, bob in voxels).
-#[derive(Default, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct Pose {
     pub pos: Vec3,
     pub yaw: f32,
@@ -149,6 +219,15 @@ pub struct Pose {
     /// [character's left (+x), right (-x)]: (pitch, roll outwards)
     pub arms: [(f32, f32); 2],
     pub legs: [f32; 2],
+    pub face: Face,
+    /// Character size (see `Look::scale`).
+    pub scale: f32,
+}
+
+impl Default for Pose {
+    fn default() -> Self {
+        Self { pos: Vec3::ZERO, yaw: 0.0, bob: 0.0, lean: 0.0, head_pitch: 0.0, arms: [(0.0, 0.0); 2], legs: [0.0; 2], face: Face::Normal, scale: 1.0 }
+    }
 }
 
 /// Legs and arms swinging, `walked` = distance covered so far (voxels).
@@ -216,6 +295,24 @@ pub fn act_pose(p: &mut Pose, action: &str, a: f32, t: f32) {
         }
         "look" => {
             p.head_pitch = 0.3;
+        }
+        "shock" => {
+            // hands up by the head, leaning back
+            let k = (a * 8.0).min(1.0);
+            p.arms = [(-2.6 * k, 0.55 * k), (-2.6 * k, 0.55 * k)];
+            p.lean = -0.12 * k;
+            p.head_pitch = -0.15 * k;
+        }
+        "sad" => {
+            p.arms = [(0.1, 0.0), (0.1, 0.0)];
+            p.head_pitch = 0.45;
+            p.lean = 0.06;
+        }
+        "run" => {
+            // running on the spot is never used; this is the arm swing used while moving fast
+        }
+        "point" => {
+            p.arms[1] = (-1.55, 0.0);
         }
         _ => {}
     }
@@ -373,7 +470,7 @@ fn parts(p: &Pose) -> [(Part, Vec3, Vec3, Vec3, Quat, Vec3); 6] {
 fn place(p: &Pose, part: &(Part, Vec3, Vec3, Vec3, Quat, Vec3), local_px: Vec3) -> Vec3 {
     let (_, _, _, pivot, rot, rest) = part;
     let v = *pivot + *rot * (local_px - *rest);
-    p.pos + Vec3::Y * p.bob + Quat::from_rotation_y(p.yaw) * (v * PX)
+    p.pos + Vec3::Y * p.bob * p.scale + Quat::from_rotation_y(p.yaw) * (v * PX * p.scale)
 }
 
 /// Where carried things go: between the hands when carrying, else the right hand.
@@ -401,19 +498,19 @@ pub fn draw(l: &Look, hat_kind: Option<&str>, item_kind: Option<&str>, p: &Pose,
                     if x > 0 && x < w - 1 && y > 0 && y < h - 1 && z > 0 && z < d - 1 {
                         continue;
                     }
-                    let c = l.color(*kind, x, y, z, w, h, d);
-                    out.push(Instance::rotated(place(p, part, *min + Vec3::new(x as f32, y as f32, z as f32)), Vec3::splat(PX), world_rot, c));
+                    let c = l.color(*kind, p.face, x, y, z, w, h, d);
+                    out.push(Instance::rotated(place(p, part, *min + Vec3::new(x as f32, y as f32, z as f32)), Vec3::splat(PX * p.scale), world_rot, c));
                 }
             }
         }
         if matches!(kind, Part::Head) {
             for (bmin, bsize, c) in hat(hat_kind) {
-                out.push(Instance::rotated(place(p, part, *min + bmin), bsize * PX, world_rot, c));
+                out.push(Instance::rotated(place(p, part, *min + bmin), bsize * PX * p.scale, world_rot, c));
             }
         }
         if matches!(kind, Part::Arm) && i == 4 {
             for (bmin, bsize, c) in item(item_kind) {
-                out.push(Instance::rotated(place(p, part, *min + bmin), bsize * PX, world_rot, c));
+                out.push(Instance::rotated(place(p, part, *min + bmin), bsize * PX * p.scale, world_rot, c));
             }
         }
     }
@@ -434,7 +531,7 @@ enum Part {
 
 impl Look {
     #[allow(clippy::too_many_arguments)]
-    fn color(&self, part: Part, x: i32, y: i32, z: i32, w: i32, h: i32, d: i32) -> [u8; 3] {
+    fn color(&self, part: Part, face: Face, x: i32, y: i32, z: i32, w: i32, h: i32, d: i32) -> [u8; 3] {
         let front = z == d - 1;
         match part {
             Part::Head => {
@@ -453,6 +550,11 @@ impl Look {
                 if front {
                     if y >= 7 || (y == 6 && (x == 0 || x == 7 || (self.long_hair && x <= 2))) {
                         return self.hair;
+                    }
+                    if face != Face::Normal {
+                        if let Some(c) = self.expression(face, x, y) {
+                            return c;
+                        }
                     }
                     if y == 4 {
                         return match x {
@@ -504,6 +606,65 @@ impl Look {
     }
 }
 
+impl Look {
+    /// Face pixel (front of the head, x 0..8, y 0..8 from the chin) for an expression, or None
+    /// for plain skin. Rows: brows 5-6, eyes 4(-5), nose 3, mouth 1-2.
+    fn expression(&self, face: Face, x: i32, y: i32) -> Option<[u8; 3]> {
+        const WHITE: [u8; 3] = [255, 255, 255];
+        const DARK: [u8; 3] = [52, 22, 22];
+        const TEAR: [u8; 3] = [90, 180, 255];
+        let mouth = shade(self.mouth, 0.7);
+        let eyes = |x: i32| match x {
+            1 | 6 => Some(WHITE),
+            2 | 5 => Some(self.iris),
+            _ => None,
+        };
+        let nose = (y == 3 && (3..=4).contains(&x)).then(|| shade(self.skin, 0.85));
+        match face {
+            Face::Normal => None,
+            Face::Happy => match y {
+                // closed, smiling eyes (^ ^) and a wide U mouth
+                5 => matches!(x, 2 | 5).then_some(DARK),
+                4 => matches!(x, 1 | 3 | 4 | 6).then_some(DARK),
+                3 => matches!(x, 2 | 5).then_some(mouth).or(nose),
+                2 => (2..=5).contains(&x).then_some(mouth),
+                1 => (3..=4).contains(&x).then_some([235, 120, 120]),
+                _ => None,
+            },
+            Face::Shock => match y {
+                6 => matches!(x, 1 | 2 | 5 | 6).then_some(self.hair),
+                5 => matches!(x, 1 | 2 | 5 | 6).then_some(WHITE),
+                4 => match x {
+                    1 | 6 => Some(WHITE),
+                    2 | 5 => Some(DARK),
+                    _ => None,
+                },
+                3 => nose,
+                2 | 1 => (3..=4).contains(&x).then_some(DARK),
+                0 => None,
+                _ => None,
+            },
+            Face::Sad | Face::Cry => match y {
+                6 => matches!(x, 2 | 5).then_some(self.hair),
+                5 => matches!(x, 1 | 6).then_some(self.hair),
+                4 => eyes(x),
+                3 => (face == Face::Cry && matches!(x, 1 | 6)).then_some(TEAR).or(nose).or((x == 1).then_some(TEAR)),
+                2 => (3..=4).contains(&x).then_some(if face == Face::Cry { DARK } else { mouth }).or((face == Face::Cry && matches!(x, 1 | 6)).then_some(TEAR)),
+                1 => matches!(x, 2 | 5).then_some(mouth).or((face == Face::Cry && matches!(x, 1 | 6)).then_some(TEAR)).or((face == Face::Cry && (3..=4).contains(&x)).then_some(DARK)),
+                0 => (face == Face::Cry && matches!(x, 1 | 6)).then_some(TEAR),
+                _ => None,
+            },
+            Face::Sleep => match y {
+                4 => matches!(x, 1 | 2 | 5 | 6).then_some(DARK),
+                3 => nose,
+                2 => (3..=4).contains(&x).then_some(mouth),
+                _ => None,
+            },
+        }
+        .or(if matches!(y, 1 | 2 | 3 | 4) { Some(self.skin) } else { None })
+    }
+}
+
 fn shade(c: [u8; 3], k: f32) -> [u8; 3] {
     c.map(|v| (v as f32 * k).clamp(0.0, 255.0) as u8)
 }
@@ -540,6 +701,11 @@ fn item(kind: Option<&str>) -> Vec<(Vec3, Vec3, [u8; 3])> {
         Some("scoop") => vec![b(1.5, -7.0, 1.5, 1.0, 7.0, 1.0, 0xc8c8d0), b(0.0, -10.0, 0.0, 4.0, 3.0, 4.0, 0xff7eb6)],
         Some("ice_cream") => vec![b(1.0, -5.0, 1.0, 2.0, 5.0, 2.0, 0xe0a75e), b(0.0, -8.0, 0.0, 4.0, 3.0, 4.0, 0xff7eb6)],
         Some("honey_jar") => vec![b(0.0, -6.0, 0.0, 4.0, 6.0, 4.0, 0xffb81c), b(-0.3, -6.8, -0.3, 4.6, 0.8, 4.6, 0xe5393a)],
+        Some("pancake") => vec![b(-2.0, -1.5, -2.0, 8.0, 1.0, 8.0, 0xe9b25f), b(-1.5, -0.5, -1.5, 7.0, 1.0, 7.0, 0xd99a45), b(1.0, 0.5, 1.0, 2.0, 0.8, 2.0, 0xfff1a6)],
+        Some("melon") => vec![b(0.0, -6.0, 0.0, 4.0, 5.0, 1.0, 0x3f9a3a), b(0.0, -6.0, 1.0, 4.0, 5.0, 2.0, 0xf0444f), b(1.0, -4.0, 2.2, 1.0, 1.0, 0.6, 0x222222)],
+        Some("bread") => vec![b(-1.0, -3.0, -2.0, 6.0, 3.0, 8.0, 0xc8853a), b(-0.5, -0.4, -1.5, 5.0, 0.6, 7.0, 0xa86a2a)],
+        Some("toast") => vec![b(0.0, -7.0, 1.0, 4.0, 6.0, 1.0, 0xa8662a), b(0.5, -6.5, 1.0, 3.0, 5.0, 1.2, 0xe8b96a)],
+        Some("cookie") => vec![b(-1.0, -5.0, 1.5, 6.0, 5.0, 1.0, 0xc88a45), b(0.0, -3.0, 2.3, 1.0, 1.0, 0.4, 0x4a2a14), b(2.5, -4.0, 2.3, 1.0, 1.0, 0.4, 0x4a2a14)],
         Some("flower") => vec![b(1.5, -6.0, 1.5, 1.0, 6.0, 1.0, 0x3f9a3a), b(0.5, -8.0, 0.5, 3.0, 2.0, 3.0, 0xff7eb6)],
         _ => vec![],
     }

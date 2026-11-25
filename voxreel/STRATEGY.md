@@ -52,6 +52,22 @@ dłuższe działają lepiej.
 **Odcinki:** pizza (wersja story, punkt odniesienia jakości), lody i miód (na razie w starym formacie dioram,
 do przepisania). Kolejne tematy wybieramy z raportu trendów i z tego, co dzieci znają z kuchni i z Minecrafta.
 
+## 2b. Drugi format: narrowana historia ("w mojej wiosce jest dziwna zasada")
+
+Zainspirowany Roblox story z 2026-11-25 ("You Can Eat COLORS...", kanał playit: 7,8 mln wyświetleń w pierwszej dobie,
+140 s, cięcie co ~1,4 s). U nas ta sama mechanika w świecie Minecrafta, ale nie ta sama historia.
+
+**Na czym polega:** narrator w pierwszej osobie opowiada jedną absurdalną zasadę swojego świata, a potem pokazuje,
+jak dotyka ona rodziny i sąsiadów (mama, brat, dziadek, sąsiad...), na końcu jest zwrot akcji i puenta. Ujęcie
+zmienia się co 2–3 s, a wypowiadane słowa (najwyżej 4 naraz) są dużym napisem w górnej części ekranu.
+
+**Budowa odcinka:** zasada w pierwszym zdaniu, na szerokim ujęciu całego świata (to jest hook), potem 4–6
+przykładów po 1–2 zdania, problem narratora, zwrot i finał z fanfarą. Długość ok. 60 s (pierwszy odcinek
+"breakfast": 56 s).
+
+**Odcinki:** "breakfast" (twój dom jest z tego, co zjadłeś na śniadanie). Pomysły na kolejne: zasady, które dają
+dużo kolorowych, różnych budowli i min postaci.
+
 ## 3. Oczekiwana jakość
 
 Punktem odniesienia jest **odcinek o pizzy w wersji story** (`story/pizza`, `out/story/pizza.mp4`). Właściciel
