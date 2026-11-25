@@ -3,7 +3,7 @@
 	import ShortEmbed from './ShortEmbed.svelte';
 
 	import { ROBLOX_GAME_URL as GAME_URL } from './links';
-	const SHORT_ID = 'vKJ21e6pyTA';
+	const SHORT_ID = 'Qd6x35R6ugQ';
 </script>
 
 <section class="wrap roblox" id="roblox" aria-labelledby="roblox-title">
