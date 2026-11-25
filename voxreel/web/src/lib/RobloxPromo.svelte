@@ -7,7 +7,9 @@
 </script>
 
 <section class="wrap roblox" id="roblox" aria-labelledby="roblox-title">
-	<h2 class="section-title">🎮 Our Roblox game</h2>
+	<h1 class="section-title">🎮 Play our Roblox game!</h1>
+	<p class="lead">It's free, and it runs on phone, tablet and computer.</p>
+	<a class="btn play big" href={GAME_URL} target="_blank" rel="noopener noreferrer">▶ Play now on Roblox</a>
 	<div class="card">
 		<div class="video">
 			<ShortEmbed id={SHORT_ID} title="Let it Plow: Snow Simulator on Roblox" poster={icon} />
@@ -37,11 +39,48 @@
 
 <style>
 	.roblox {
-		margin-top: 56px;
+		margin-top: 16px;
+		text-align: center;
+	}
+	.lead {
+		margin: 10px auto 22px;
+		font-size: 21px;
+		font-weight: 700;
+		color: #fff;
+		text-shadow: 0 2px 0 rgba(34, 24, 79, 0.35);
+	}
+	.play.big {
+		margin-bottom: 32px;
+		min-height: 76px;
+		padding-inline: 44px;
+		font-size: clamp(26px, 5vw, 36px);
+		box-shadow: 0 7px 0 #007a4c;
+		animation: nudge 1.6s ease-in-out infinite;
+	}
+	@keyframes nudge {
+		0%,
+		70%,
+		100% {
+			transform: scale(1);
+		}
+		80% {
+			transform: scale(1.07);
+		}
+		90% {
+			transform: scale(0.98);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.play.big {
+			animation: none;
+		}
+	}
+	.card {
+		text-align: left;
 	}
 	.section-title {
-		margin-bottom: 18px;
-		font-size: clamp(34px, 6vw, 52px);
+		margin-bottom: 0;
+		font-size: clamp(40px, 9vw, 76px);
 		text-align: center;
 		color: #fff;
 		text-shadow: 0 4px 0 #22184f;

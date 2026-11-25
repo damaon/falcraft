@@ -70,7 +70,7 @@
 </svelte:head>
 
 <section class="wrap head">
-	<a class="back" href={resolve('/')}>← All battles</a>
+	<a class="back" href={resolve('/builds')}>← All battles</a>
 	<h1><span aria-hidden="true">{battle.emoji}</span> {battle.title}</h1>
 	<p>{battle.tagline}</p>
 	<button class="btn pink" onclick={playAll}>▶ Build them all!</button>

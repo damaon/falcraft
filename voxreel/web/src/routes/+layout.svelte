@@ -13,7 +13,7 @@
 
 <svelte:head>
 	<link rel="icon" href={logo} type="image/svg+xml" />
-	<meta name="description" content="Three builders, one idea. Watch the builds come together block by block and pick your favorite!" />
+	<meta name="description" content="Play Let it Plow: Snow Simulator, our free Roblox game! Clear the snow, upgrade to a giant snowplow and light up the town for Christmas." />
 </svelte:head>
 
 <header class="wrap top">
